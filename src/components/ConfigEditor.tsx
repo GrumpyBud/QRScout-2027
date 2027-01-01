@@ -157,14 +157,23 @@ export default function ConfigEditor(props: ConfigEditorProps) {
   }
 
   return (
-    <div className="flex flex-col gap-2 h-full pb-2">
-      <div className="flex-grow rounded-lg overflow-clip">
-        {error && (
-          <div className="bg-red-100 text-red-800 p-2 rounded-lg mb-2 text-sm">
-            {error}
-          </div>
-        )}
+    <div className="flex flex-col gap-2 h-full min-h-0">
+      {error && (
+        <div className="shrink-0 bg-red-100 text-red-800 px-3 py-2 rounded-lg text-sm flex items-center justify-between gap-2">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="font-bold px-1.5 hover:opacity-70"
+            aria-label="Dismiss error"
+          >
+            ×
+          </button>
+        </div>
+      )}
+      <div className="flex-1 min-h-0 rounded-lg overflow-hidden">
         <Editor
+          height="100%"
           defaultLanguage="json"
           value={currentConfigText}
           theme="vs-dark"
@@ -176,7 +185,7 @@ export default function ConfigEditor(props: ConfigEditorProps) {
           onChange={value => setCurrentConfigText(value ?? '')}
         />
       </div>
-      <div className="flex flex-row items-center gap-3 flex-wrap">
+      <div className="shrink-0 flex flex-row items-center gap-3 flex-wrap pt-1">
         <Input
           type="password"
           placeholder="Admin PIN"

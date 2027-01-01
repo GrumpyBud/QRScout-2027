@@ -97,13 +97,18 @@ export function ConfigSection() {
               <span className="overflow-hidden text-ellipsis">Edit Config</span>
             </Button>
           </SheetTrigger>
-          <SheetContent side="bottom" className="w-full h-full">
-            <SheetHeader>
+          <SheetContent
+            side="bottom"
+            className="w-full h-full flex flex-col overflow-hidden"
+          >
+            <SheetHeader className="shrink-0">
               <SheetTitle>Edit Config</SheetTitle>
             </SheetHeader>
-            <Suspense fallback={<p>Loading editor…</p>}>
-              <ConfigEditor onSave={() => setShowEditor(false)} />
-            </Suspense>
+            <div className="flex-1 min-h-0 mt-2">
+              <Suspense fallback={<p>Loading editor…</p>}>
+                <ConfigEditor onSave={() => setShowEditor(false)} />
+              </Suspense>
+            </div>
           </SheetContent>
         </Sheet>
         <ThemeSelector />
