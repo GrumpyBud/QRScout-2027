@@ -12,7 +12,7 @@ export function App() {
   const pageTitle = useQRScoutState(state => state.formData.page_title);
 
   useEffect(() => {
-    void syncLiveConfig();
+    if (window.self === window.top) void syncLiveConfig();
   }, []);
 
   return (
