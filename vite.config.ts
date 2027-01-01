@@ -6,7 +6,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 const iconModules = /lucide-react\/dist\/esm\/icons\//;
 
 export default defineConfig({
-  base: process.env.BASE_PATH || '/QRScout/',
+  base: process.env.BASE_PATH || '/QRScout-2027/',
   build: {
     rolldownOptions: {
       output: {
