@@ -191,7 +191,7 @@ export default function ConfigEditor(props: ConfigEditorProps) {
           placeholder="Admin PIN"
           value={adminPin}
           onChange={e => setAdminPin(e.target.value)}
-          className="w-44 rounded-lg border-2 border-zinc-700 dark:border-white bg-white/5 px-3 focus-visible:ring-2 focus-visible:ring-white"
+          className="w-44 rounded-lg !border-2 !border-foreground/70 bg-secondary/40 px-3 text-foreground placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-foreground"
         />
 
         <Button
