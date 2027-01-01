@@ -1,15 +1,16 @@
 import { Button } from '@/components/ui/button';
 import Editor, { useMonaco } from '@monaco-editor/react';
-import { Menu, Save } from 'lucide-react';
+import { Globe, Menu } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import schema from '../assets/schema.json';
 import {
-  fetchConfigFromURL,
+  publishLiveConfig,
   resetToDefaultConfig,
   setConfig,
   useQRScoutState,
 } from '../store/store';
-import { Config } from './inputs/BaseInputProps';
+import { getColumns } from '../util/columns';
+import { Config, configSchema } from './inputs/BaseInputProps';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,11 +19,6 @@ import {
 } from './ui/dropdown-menu';
 import { Input } from './ui/input';
 
-/**
- * Download a text file
- * @param filename The name of the file
- * @param text The text to put in the file
- */
 function download(filename: string, text: string) {
   const element = document.createElement('a');
   element.setAttribute(
@@ -30,21 +26,14 @@ function download(filename: string, text: string) {
     'data:text/plain;charset=utf-8,' + encodeURIComponent(text),
   );
   element.setAttribute('download', filename);
-
   element.style.display = 'none';
   document.body.appendChild(element);
-
   element.click();
-
   document.body.removeChild(element);
 }
 
-/**
- * Download the current form data as a json file
- * @param formData The form data to download
- */
 function downloadConfig(formData: Config) {
-  download('QRScout_config.json', JSON.stringify(formData));
+  download('QRScout_config.json', JSON.stringify(formData, null, 2));
 }
 
 type ConfigEditorProps = {
@@ -61,7 +50,10 @@ export default function ConfigEditor(props: ConfigEditorProps) {
   const [warnCount, setWarnCount] = useState<number>(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const [url, setUrl] = useState<string>('');
+  const [saving, setSaving] = useState<boolean>(false);
+  const [adminPin, setAdminPin] = useState<string>(
+    () => sessionStorage.getItem('qrscout_admin_pin') ?? '',
+  );
 
   useEffect(() => {
     setCurrentConfigText(JSON.stringify(config, null, 2));
@@ -80,16 +72,65 @@ export default function ConfigEditor(props: ConfigEditorProps) {
     });
   }, [monaco]);
 
-  function save() {
+  function saveLocalOnly() {
     if (
       warnCount > 0 &&
       !window.confirm(
-        `Config has ${warnCount} warnings. Invalid fields will be discarded. Save anyway?`,
+        `Config has ${warnCount} warnings. Invalid fields will be discarded. Save locally anyway?`,
       )
     )
       return;
 
     const result = setConfig(currentConfigText);
+    if (!result.success) {
+      setError(result.error.message);
+      return;
+    }
+    setError(null);
+    props.onSave();
+  }
+
+  async function saveLiveForEveryone() {
+    if (!adminPin.trim()) {
+      setError('Enter the team Admin PIN to save live for everyone.');
+      return;
+    }
+    if (
+      warnCount > 0 &&
+      !window.confirm(
+        `Config has ${warnCount} warnings. Invalid fields will be discarded. Publish live anyway?`,
+      )
+    )
+      return;
+
+    try {
+      const parsed = configSchema.safeParse(JSON.parse(currentConfigText));
+      if (parsed.success) {
+        const oldCols = getColumns(config)
+          .map(c => c.code)
+          .join('\t');
+        const newCols = getColumns(parsed.data)
+          .map(c => c.code)
+          .join('\t');
+        if (
+          oldCols !== newCols &&
+          !window.confirm(
+            'Column names or order changed. Publishing mid-event will shift spreadsheet columns. Publish live anyway?',
+          )
+        ) {
+          return;
+        }
+      }
+    } catch {
+      // Let publishLiveConfig report the JSON syntax error
+    }
+
+    setSaving(true);
+    setError(null);
+    sessionStorage.setItem('qrscout_admin_pin', adminPin.trim());
+    const result = await publishLiveConfig(currentConfigText, adminPin.trim());
+    setSaving(false);
+
     if (!result.success) {
       setError(result.error.message);
       return;
@@ -110,27 +151,18 @@ export default function ConfigEditor(props: ConfigEditorProps) {
     try {
       const result = setConfig(await file.text());
       setError(result.success ? null : result.error.message);
-    } catch (error) {
-      setError(
-        error instanceof Error ? error.message : 'Unable to read config',
-      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to read config');
     }
   }
 
-  const handleLoadFromURL = useCallback(async () => {
-    const result = await fetchConfigFromURL(url);
-    if (!result.success) {
-      setError(result.error.message);
-    } else {
-      setError(null);
-    }
-  }, [url]);
-
   return (
     <div className="flex flex-col gap-2 h-full pb-2">
-      <div className="flex-grow rounded-lg overflow-clip ">
+      <div className="flex-grow rounded-lg overflow-clip">
         {error && (
-          <div className="bg-red-100 text-red-800 p-2 rounded-lg">{error}</div>
+          <div className="bg-red-100 text-red-800 p-2 rounded-lg mb-2 text-sm">
+            {error}
+          </div>
         )}
         <Editor
           defaultLanguage="json"
@@ -139,77 +171,60 @@ export default function ConfigEditor(props: ConfigEditorProps) {
           onValidate={markers => {
             const severeErrors = markers.filter(m => m.severity > 4);
             setErrorCount(severeErrors.length);
-            setWarnCount(markers.length - severeErrors.length); //Get warnings
+            setWarnCount(markers.length - severeErrors.length);
           }}
           onChange={value => setCurrentConfigText(value ?? '')}
         />
       </div>
-      <div className="flex flex-col gap-4">
-        {/* Mobile view (<640px): URL input and button appear in a full-width row above other controls */}
-        <div className="flex flex-col sm:hidden gap-2 w-full">
-          <Input
-            type="url"
-            placeholder="Enter config URL"
-            value={url}
-            onChange={e => setUrl(e.target.value)}
-            className="w-full"
-          />
-          <Button onClick={handleLoadFromURL} className="w-full">
-            Load from URL
-          </Button>
-        </div>
+      <div className="flex flex-row items-center gap-3 flex-wrap">
+        <Input
+          type="password"
+          placeholder="Admin PIN"
+          value={adminPin}
+          onChange={e => setAdminPin(e.target.value)}
+          className="w-40"
+        />
 
-        {/* Desktop view (≥640px): URL input and button appear inline with other controls */}
-        <div className="flex flex-row items-center gap-4 flex-wrap">
-          <div className="hidden sm:flex flex-row items-center gap-2 flex-1">
-            <Input
-              type="url"
-              placeholder="Enter config URL"
-              value={url}
-              onChange={e => setUrl(e.target.value)}
-              className="flex-1 min-w-0"
-            />
-            <Button onClick={handleLoadFromURL}>Load from URL</Button>
-          </div>
+        <Button
+          variant="destructive"
+          onClick={() => void saveLiveForEveryone()}
+          disabled={saving || currentConfigText.length === 0 || errorCount > 0}
+        >
+          <Globe className="h-5 w-5" />
+          {saving ? 'Saving Live…' : 'Save Config Live'}
+        </Button>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="secondary">
-                <Menu className="h-5 w-5" />
-                Options
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem onClick={() => resetToDefaultConfig()}>
-                Reset To Default Config
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => downloadConfig(config)}>
-                Download Config
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleUploadClick}>
-                Upload Config
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="secondary">
+              <Menu className="h-5 w-5" />
+              Options
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem onClick={saveLocalOnly}>
+              Save Local Only (This Device)
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => resetToDefaultConfig()}>
+              Reset To Default Config
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => downloadConfig(config)}>
+              Download Backup JSON
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={handleUploadClick}>
+              Upload JSON File
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
-          <Button
-            variant="destructive"
-            onClick={save}
-            disabled={currentConfigText.length === 0 || errorCount > 0}
-          >
-            <Save className="h-5 w-5" />
-            Save
-          </Button>
-
-          <Input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleUploadChange}
-            className="hidden"
-            aria-hidden="true"
-            accept=".json,application/json"
-          />
-        </div>
+        <Input
+          type="file"
+          ref={fileInputRef}
+          onChange={handleUploadChange}
+          className="hidden"
+          aria-hidden="true"
+          accept=".json,application/json"
+        />
       </div>
     </div>
   );

@@ -13,6 +13,10 @@ import { createStore } from './createStore';
 
 export type { Result };
 
+export const LIVE_CONFIG_API_URL =
+  (import.meta.env.VITE_CONFIG_API_URL as string | undefined) ||
+  'https://qrscout-config.grumpybud001.workers.dev';
+
 function generateFieldValues(config: Config) {
   return getColumns(config).map(({ code, value }) => ({ code, value }));
 }
@@ -48,7 +52,6 @@ export const useQRScoutState = createStore<QRScoutState>(
     storage: browserScoutStorage(),
     merge(persisted, current) {
       const state = { ...current, ...(persisted as Partial<QRScoutState>) };
-      // Only legacy rows with repeated keys need remapping by QR position.
       const codes = new Set(state.fieldValues.map(field => field.code));
       if (codes.size === state.fieldValues.length) return state;
       const columns = getColumns(state.formData);
@@ -62,7 +65,7 @@ export const useQRScoutState = createStore<QRScoutState>(
 );
 
 export function resetToDefaultConfig() {
-  forceResetFields(); // clicking 'x' instead of Save can prevent a `setFormData` call
+  forceResetFields();
   useQRScoutState.setState(initialState);
 }
 
@@ -76,6 +79,90 @@ export async function fetchConfigFromURL(url: string): Promise<Result<void>> {
     }
     const configText = await response.text();
     return setConfig(configText);
+  } catch (error) {
+    return { success: false, error: error as Error };
+  }
+}
+
+export async function syncLiveConfig(): Promise<
+  Result<{ updated: boolean; updatedAt: string | null }>
+> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await fetch(LIVE_CONFIG_API_URL, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (response.status === 404) {
+      return { success: true, data: { updated: false, updatedAt: null } };
+    }
+    if (!response.ok) {
+      throw new Error(`Failed to fetch live config (${response.status})`);
+    }
+    const payload = (await response.json()) as {
+      config?: unknown;
+      updatedAt?: string | null;
+    };
+    const parsed = configSchema.safeParse(payload.config);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error };
+    }
+    const current = useQRScoutState.getState().formData;
+    const changed = JSON.stringify(current) !== JSON.stringify(parsed.data);
+    if (changed) {
+      setFormData(parsed.data);
+    }
+    return {
+      success: true,
+      data: { updated: changed, updatedAt: payload.updatedAt ?? null },
+    };
+  } catch (error) {
+    return { success: false, error: error as Error };
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+export async function publishLiveConfig(
+  configText: string,
+  adminPin: string,
+): Promise<Result<{ updatedAt: string }>> {
+  let jsonData: unknown;
+  try {
+    jsonData = JSON.parse(configText);
+  } catch (error) {
+    return { success: false, error: error as SyntaxError };
+  }
+  const parsed = configSchema.safeParse(jsonData);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error };
+  }
+  try {
+    const response = await fetch(LIVE_CONFIG_API_URL, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Pin': adminPin,
+      },
+      body: JSON.stringify({ config: parsed.data }),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      error?: string;
+      updatedAt?: string;
+    };
+    if (!response.ok) {
+      return {
+        success: false,
+        error: new Error(body.error || `Save failed (${response.status})`),
+      };
+    }
+    setFormData(parsed.data);
+    return {
+      success: true,
+      data: { updatedAt: body.updatedAt || new Date().toISOString() },
+    };
   } catch (error) {
     return { success: false, error: error as Error };
   }

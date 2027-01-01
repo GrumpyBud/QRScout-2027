@@ -1,14 +1,20 @@
+import { useEffect } from 'react';
 import { Footer } from './components/Footer';
 import { Sections } from './components/Sections';
 import { CommitAndResetSection } from './components/Sections/CommitAndResetSection/CommitAndResetSection';
 import { ConfigSection } from './components/Sections/ConfigSection';
 import { ThemeProvider } from './components/ThemeProvider';
-import { useQRScoutState } from './store/store';
+import { syncLiveConfig, useQRScoutState } from './store/store';
 
 import { FloatingFormValue } from './components/FloatingFormValue';
 
 export function App() {
   const pageTitle = useQRScoutState(state => state.formData.page_title);
+
+  useEffect(() => {
+    void syncLiveConfig();
+  }, []);
+
   return (
     <ThemeProvider>
       <div className="min-h-screen py-2">
